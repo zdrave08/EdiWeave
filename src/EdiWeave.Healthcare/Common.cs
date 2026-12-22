@@ -21,6 +21,13 @@ namespace EdiWeave.Healthcare
             Message = message;
         }
 
+        /// <summary>Creates an issue that belongs to one claim of a batch.</summary>
+        public ValidationIssue(IssueSeverity severity, string code, string path, string message, int? claimIndex)
+            : this(severity, code, path, message)
+        {
+            ClaimIndex = claimIndex;
+        }
+
         /// <summary>Warning or error. Errors stop <see cref="Claim837PWriter.Write"/>.</summary>
         public IssueSeverity Severity { get; }
 
@@ -29,6 +36,11 @@ namespace EdiWeave.Healthcare
 
         /// <summary>Where the problem is, for example "Claims[2].ServiceLines[0].ProcedureCode".</summary>
         public string Path { get; }
+
+        /// <summary>
+        /// Position in <see cref="Claim837PBatch.Claims"/> of the claim the problem belongs to, or null when it concerns the whole batch.
+        /// </summary>
+        public int? ClaimIndex { get; }
 
         /// <summary>Description without any patient data.</summary>
         public string Message { get; }

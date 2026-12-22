@@ -87,6 +87,33 @@ var outcome = ClaimReconciler.Reconcile(batch.Claims, responses.Remittances, res
 
 The writer only produces a file when validation finds no errors, and every file needs a new interchange control number. Use `ISA15 = T` (`Production = false`) until the clearinghouse approves your test files.
 
+### Optional parts of the 837P
+
+Everything below is off by default.
+
+| Need | How |
+| --- | --- |
+| Addresses outside the United States | Set `Address.Country`. The postal code is then written as given (`K1A 0B1`); for US addresses only the digits are written. |
+| Identifiers and addresses that do not follow US rules | `batch.Validation`: `CheckNpi`, `CheckTaxId`, `CheckState`, `CheckZip`, or `Claim837PValidationOptions.OutsideUnitedStates()` for all four. |
+| Another tax ID line, or none | `BillingProvider.TaxIdQualifier`, `TaxIdValue`, `IncludeTaxId`. The implementation guide requires the line; leave it out only when the payer agrees. |
+| Rendering provider without an NPI | Leave `Npi` empty and add a `SecondaryIdentifier` (`G2` payer's number, `0B` licence number). |
+| Referring provider (2310A), service facility (2310C) | `Claim837P.Referring`, `Claim837P.Facility`. `ServiceFacility.FreeTextId` writes a text the payer asks for in place of the NPI. |
+| Ordering provider of a service, for example a lab test (2420E) | `ServiceLine.Ordering` |
+| Accident, employment, pregnancy | `RelatedCauses` (`AA`, `EM`, `OA`), `AccidentDate`, `AccidentState`, `AccidentCountry`, `PregnancyIndicator` |
+
+Claims share a subscriber loop only when payer, member ID, payer responsibility, name, birth date and group number are all the same.
+
+Changed since 9.1.0, for files that use these cases: postal codes of non-US addresses keep their letters and spaces, people who share a member ID get their own loops, and a provider without an NPI no longer gets an empty `XX` qualifier. All other output is unchanged.
+
+One bad claim does not have to stop the others. Each `ValidationIssue` has a `ClaimIndex`:
+
+```csharp
+var issues = Claim837PValidator.Validate(batch);
+if (!Claim837PValidator.HasBatchErrors(issues))
+    foreach (var index in Claim837PValidator.ClaimsWithErrors(issues).AsEnumerable().Reverse())
+        batch.Claims.RemoveAt(index);                             // report these, send the rest
+```
+
 ## Anonymizing real files for tests (tools/EdiWeave.Anonymizer)
 
 Real 837/835 files contain patient data and must never be committed or sent outside the clinic. The `edi-anonymize` tool makes copies that are safe to use as test fixtures.
