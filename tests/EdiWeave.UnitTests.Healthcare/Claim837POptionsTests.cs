@@ -30,19 +30,19 @@ namespace EdiWeave.UnitTests.Healthcare
             "ST*837*0001*005010X222A1~" +
             "BHT*0019*00*1*20261117*1030*CH~" +
             "NM1*41*2*SYNTHETIC CLINIC*****46*SYNCLINIC~" +
-            "PER*IC*BILLING OFFICE*TE*4415550100~" +
+            "PER*IC*BILLING OFFICE*TE*2125550100~" +
             "NM1*40*2*SYNTHETIC CLEARINGHOUSE*****46*SYNHOUSE~" +
             "HL*1**20*1~" +
             "PRV*BI*PXC*207Q00000X~" +
             "NM1*85*2*SYNTHETIC CLINIC*****XX*1234567893~" +
             "N3*2 SAMPLE LANE~" +
-            "N4*PEMBROKE*HM*12345~" +
+            "N4*SAMPLEVILLE*NY*12345~" +
             "REF*EI*123456789~" +
             "HL*2*1*22*1~" +
             "SBR*P*18*GRP100******CI~" +
             "NM1*IL*1*TESTPATIENT*ALPHA****MI*SYN0001~" +
             "N3*1 EXAMPLE STREET~" +
-            "N4*HAMILTON*HM*123456789~" +
+            "N4*EXAMPLEVILLE*NY*123456789~" +
             "DMG*D8*19800517*F~" +
             "NM1*PR*2*SYNTHETIC HEALTH INSURER*****PI*PAYER01~" +
             "CLM*CLAIM-001*200***11:B:1*Y*A*Y*Y~" +
@@ -73,7 +73,7 @@ namespace EdiWeave.UnitTests.Healthcare
             "PAT*19~" +
             "NM1*QC*1*TESTPATIENT*KID*Q~" +
             "N3*1 EXAMPLE STREET*UNIT 2~" +
-            "N4*HAMILTON*HM*123456789*US~" +
+            "N4*EXAMPLEVILLE*NY*123456789*US~" +
             "DMG*D8*20150202*M~" +
             "CLM*CLAIM-003*200***11:B:1*Y*A*Y*Y~" +
             "HI*ABK:J069*ABF:R5081~" +
@@ -89,7 +89,7 @@ namespace EdiWeave.UnitTests.Healthcare
             "SBR*P*18*GRP100******CI~" +
             "NM1*IL*1*TESTPATIENT*BETA****MI*SYN0002~" +
             "N3*1 EXAMPLE STREET~" +
-            "N4*HAMILTON*HM*123456789~" +
+            "N4*EXAMPLEVILLE*NY*123456789~" +
             "DMG*D8*19800517*F~" +
             "NM1*PR*2*SYNTHETIC HEALTH INSURER*****PI*PAYER01~" +
             "CLM*CLAIM-004*200***11:B:1*Y*A*Y*Y~" +
@@ -128,7 +128,7 @@ namespace EdiWeave.UnitTests.Healthcare
         private static Dependent Kid(string middle) => new Dependent
         {
             LastName = "TESTPATIENT", FirstName = "KID", MiddleName = middle, DateOfBirth = new DateTime(2015, 2, 2), Gender = "M",
-            Address = new Address { Line1 = "1 EXAMPLE STREET", Line2 = "UNIT 2", City = "HAMILTON", State = "HM", PostalCode = "12345-6789", Country = "US" }
+            Address = new Address { Line1 = "1 EXAMPLE STREET", Line2 = "UNIT 2", City = "EXAMPLEVILLE", State = "NY", PostalCode = "12345-6789", Country = "US" }
         };
 
         private static Address Foreign(string street) => new Address { Line1 = street, City = "EXAMPLETOWN", PostalCode = "AB 12", Country = "CA" };
@@ -194,7 +194,7 @@ namespace EdiWeave.UnitTests.Healthcare
                 var batch = TestData.Batch();
                 batch.Billing.Address.PostalCode = "12345-6789";
                 batch.Billing.Address.Country = country;
-                StringAssert.Contains(Claim837PWriter.Write(batch, TestData.Options()), "N4*PEMBROKE*HM*123456789");
+                StringAssert.Contains(Claim837PWriter.Write(batch, TestData.Options()), "N4*SAMPLEVILLE*NY*123456789");
             }
         }
 
@@ -230,7 +230,7 @@ namespace EdiWeave.UnitTests.Healthcare
             Assert.AreEqual(0, Codes(batch).Length);
             // Not read back with the rules engine: the guide requires this line, so the rules engine reports it as missing.
             var segments = X12Tokenizer.Tokenize(Claim837PWriter.Write(batch, TestData.Options()), out _).Select(s => s.Raw).ToArray();
-            AssertConsecutive(segments, "N4*PEMBROKE*HM*12345", "HL*2*1*22*0");
+            AssertConsecutive(segments, "N4*SAMPLEVILLE*NY*12345", "HL*2*1*22*0");
 
             batch.Billing.IncludeTaxId = true;
             batch.Billing.TaxIdQualifier = "24";
@@ -238,7 +238,7 @@ namespace EdiWeave.UnitTests.Healthcare
             CollectionAssert.AreEqual(new[] { "TIN_INVALID" }, Codes(batch));
             batch.Validation.CheckTaxId = false;
             segments = X12Tokenizer.Tokenize(Claim837PWriter.Write(batch, TestData.Options()), out _).Select(s => s.Raw).ToArray();
-            AssertConsecutive(segments, "N4*PEMBROKE*HM*12345", "REF*24*SYN-A1");
+            AssertConsecutive(segments, "N4*SAMPLEVILLE*NY*12345", "REF*24*SYN-A1");
 
             batch.Billing.TaxIdQualifier = "SY";
             batch.Billing.TaxIdValue = null;
@@ -354,6 +354,70 @@ namespace EdiWeave.UnitTests.Healthcare
             claim.RelatedCauses.Clear();
             claim.AccidentDate = Today;
             CollectionAssert.AreEquivalent(new[] { "ACCIDENT_CAUSE_MISSING" }, Codes(batch));
+        }
+
+        [TestMethod]
+        public void AccidentPlaceNeedsAStateOrAnotherCountry()
+        {
+            var batch = TestData.Batch();
+            var claim = batch.Claims[0];
+            claim.RelatedCauses.Add("AA");
+            claim.AccidentDate = Today;
+            claim.AccidentCountry = "US";
+            CollectionAssert.AreEqual(new[] { "ACCIDENT_PLACE" }, Codes(batch));
+            claim.AccidentState = ":1";
+            CollectionAssert.AreEqual(new[] { "ACCIDENT_PLACE" }, Codes(batch));
+            claim.AccidentState = "NY";
+            Assert.AreEqual(0, Codes(batch).Length);
+        }
+
+        [TestMethod]
+        public void PostalCodeWithLettersNeedsACountry()
+        {
+            var batch = ForeignBatch();
+            batch.Billing.Address.Country = null;
+            CollectionAssert.AreEqual(new[] { "POSTAL_CODE_COUNTRY" }, Codes(batch));
+        }
+
+        [TestMethod]
+        public void DelimitersInNewValuesCannotBreakTheFile()
+        {
+            var batch = ForeignBatch();
+            var claim = batch.Claims[0];
+            batch.Billing.TaxIdValue = "SYN*A~1";
+            batch.Billing.Address.PostalCode = "AB*12";
+            claim.Referring = new ReferringProvider { LastName = "TEST*REFERRER", FirstName = "DEL:TA", MiddleName = "R^" };
+            claim.Referring.SecondaryIds.Add(new SecondaryIdentifier("0B", "SYN~LIC"));
+            claim.Facility = new ServiceFacility { Name = "SYNTHETIC~LAB", FreeTextId = "SYNTHETIC:LAB", Address = Foreign("3 SPECIMEN*ROAD") };
+            var count = RoundTrip(batch, out var segments).Loop_2000A.Count;
+            Assert.AreEqual(1, count);
+            CollectionAssert.IsSubsetOf(new[] { "REF*EI*SYN A 1", "N4*EXAMPLETOWN**AB 12*CA", "NM1*DN*1*TEST REFERRER*DEL TA*R", "REF*0B*SYN LIC",
+                "NM1*77*2*SYNTHETIC LAB*****XX*SYNTHETIC LAB", "N3*3 SPECIMEN ROAD" }, segments);
+
+            // A value of nothing but delimiters would leave an empty required element.
+            batch.Billing.TaxIdValue = "~";
+            claim.Referring.LastName = "*";
+            claim.Referring.SecondaryIds[0].Value = "*";
+            claim.Facility.Name = ":";
+            claim.Facility.FreeTextId = "**";
+            CollectionAssert.AreEquivalent(new[] { "TIN_MISSING", "REFERRING_NAME", "SECONDARY_ID_VALUE", "FACILITY_NAME", "IDENTIFIER_MISSING" }, Codes(batch));
+        }
+
+        [TestMethod]
+        public void HierarchyAndCountsAreRightWithMixedFamilies()
+        {
+            var batch = DefaultBatch();
+            var twin = TestData.Claim("CLAIM-005", "TESTPATIENT", "OMEGA", "SYN0001");
+            twin.Patient = Kid("Z");
+            batch.Claims.Add(twin);
+            batch.Claims[1].PregnancyIndicator = true;
+            RoundTrip(batch, out var segments);
+            CollectionAssert.AreEqual(
+                new[] { "HL*1**20*1", "HL*2*1*22*1", "HL*3*2*23*0", "HL*4*1*22*0", "HL*5*1*22*0", "HL*6*1*22*1", "HL*7*6*23*0" },
+                segments.Where(s => s.StartsWith("HL*")).ToArray());
+            var st = Array.FindIndex(segments, s => s.StartsWith("ST*"));
+            var se = Array.FindIndex(segments, s => s.StartsWith("SE*"));
+            Assert.AreEqual("SE*" + (se - st + 1) + "*0001", segments[se]);
         }
 
         [TestMethod]

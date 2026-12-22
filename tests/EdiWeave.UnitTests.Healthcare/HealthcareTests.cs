@@ -141,7 +141,7 @@ namespace EdiWeave.UnitTests.Healthcare
             CollectionAssert.Contains(segs, "DTP*472*D8*20261103");
             CollectionAssert.Contains(segs, "REF*6R*CLAIM-001-2");
             CollectionAssert.Contains(segs, "DMG*D8*19800517*F");
-            Assert.IsTrue(segs.Any(s => s.StartsWith("PER*IC*BILLING OFFICE*TE*4415550100")));
+            Assert.IsTrue(segs.Any(s => s.StartsWith("PER*IC*BILLING OFFICE*TE*2125550100")));
             // PRV comes right after the billing provider HL, before its NM1.
             Assert.IsTrue(Array.IndexOf(segs, "PRV*BI*PXC*207Q00000X") < Array.IndexOf(segs, "NM1*85*2*SYNTHETIC CLINIC*****XX*1234567893"));
         }
@@ -174,7 +174,7 @@ namespace EdiWeave.UnitTests.Healthcare
                 DateOfBirth = new DateTime(2015, 2, 2),
                 Gender = "M",
                 RelationshipCode = "19",
-                Address = new Address { Line1 = "1 EXAMPLE STREET", City = "HAMILTON", State = "HM", PostalCode = "12345" }
+                Address = new Address { Line1 = "1 EXAMPLE STREET", City = "EXAMPLEVILLE", State = "NY", PostalCode = "12345" }
             };
             batch.Claims.Add(second);
             batch.Claims.Add(third);
@@ -592,7 +592,7 @@ namespace EdiWeave.UnitTests.Healthcare
             var x12 = Claim837PWriter.Write(TestData.Batch(), TestData.Options());
             var redacted = PhiRedactor.Redact(x12);
 
-            foreach (var secret in new[] { "TESTPATIENT", "ALPHA", "SYN0001", "1 EXAMPLE STREET", "HAMILTON", "19800517", "CLAIM-001", "GRP100" })
+            foreach (var secret in new[] { "TESTPATIENT", "ALPHA", "SYN0001", "1 EXAMPLE STREET", "EXAMPLEVILLE", "19800517", "CLAIM-001", "GRP100" })
                 Assert.IsFalse(redacted.Contains(secret), secret + " should be masked");
 
             // Structure and non-patient identifiers are kept.

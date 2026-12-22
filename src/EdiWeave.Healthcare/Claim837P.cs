@@ -376,7 +376,7 @@ namespace EdiWeave.Healthcare
         /// <summary>Every address needs a two-letter state. When false, the state is optional.</summary>
         public bool CheckState { get; set; } = true;
 
-        /// <summary>Every postal code must have 5 or 9 digits. When false, the postal code is optional and may contain letters.</summary>
+        /// <summary>Every postal code must have 5 or 9 digits. When false, the postal code is optional; one with letters needs a country on the address.</summary>
         public bool CheckZip { get; set; } = true;
 
         /// <summary>Options with all United States checks switched off.</summary>
@@ -501,7 +501,7 @@ namespace EdiWeave.Healthcare
                 if (c.Facility != null)
                 {
                     var f = c.Facility;
-                    if (string.IsNullOrWhiteSpace(f.Name)) Error("FACILITY_NAME", p + ".Facility.Name", "Service facility name is required.");
+                    if (!HasText(f.Name)) Error("FACILITY_NAME", p + ".Facility.Name", "Service facility name is required.");
                     if (!string.IsNullOrWhiteSpace(f.Npi)) CheckNpi(f.Npi, p + ".Facility.Npi", "Service facility NPI is not a valid NPI.", rules, Error);
                     else if (!string.IsNullOrWhiteSpace(f.FreeTextId)) CheckIdentifier(f.FreeTextId, p + ".Facility.FreeTextId", Error);
                     CheckAddress(f.Address, p + ".Facility.Address", true, rules, Error);
@@ -539,6 +539,11 @@ namespace EdiWeave.Healthcare
             return issues;
         }
 
+        // A value of only delimiters or punctuation could be empty once the writer has removed the delimiters.
+        private static bool HasText(string value) => value != null && value.Any(char.IsLetterOrDigit);
+
+        private static bool IsTwoLetters(string value) => value.Trim().Length == 2 && value.Trim().All(char.IsLetter);
+
         private static void CheckNpi(string npi, string path, string message, Claim837PValidationOptions rules,
             Action<string, string, string> error)
         {
@@ -548,15 +553,16 @@ namespace EdiWeave.Healthcare
 
         private static void CheckIdentifier(string value, string path, Action<string, string, string> error)
         {
-            if (string.IsNullOrWhiteSpace(value)) error("IDENTIFIER_MISSING", path, "Identifier is required.");
+            if (!HasText(value)) error("IDENTIFIER_MISSING", path, "Identifier is required.");
             else if (value.Trim().Length < 2 || value.Trim().Length > 80) error("IDENTIFIER_LENGTH", path, "Identifier must have 2 to 80 characters.");
         }
 
         private static void CheckTaxId(BillingProvider b, Claim837PValidationOptions rules, Action<string, string, string> error)
         {
             if (!b.IncludeTaxId) return;
-            if (string.IsNullOrWhiteSpace(b.TaxIdQualifier) || b.TaxIdQualifier.Trim().Length < 2 || b.TaxIdQualifier.Trim().Length > 3)
-                error("TAX_ID_QUALIFIER", "Billing.TaxIdQualifier", "Tax ID qualifier must have 2 or 3 characters.");
+            if (string.IsNullOrWhiteSpace(b.TaxIdQualifier) || b.TaxIdQualifier.Trim().Length < 2 || b.TaxIdQualifier.Trim().Length > 3 ||
+                !b.TaxIdQualifier.Trim().All(char.IsLetterOrDigit))
+                error("TAX_ID_QUALIFIER", "Billing.TaxIdQualifier", "Tax ID qualifier must have 2 or 3 letters or digits.");
 
             var given = !string.IsNullOrWhiteSpace(b.TaxIdValue);
             var path = given ? "Billing.TaxIdValue" : "Billing.Tin";
@@ -564,7 +570,7 @@ namespace EdiWeave.Healthcare
             {
                 if (!Identifiers.IsValidTin(given ? b.TaxIdValue : b.Tin)) error("TIN_INVALID", path, "Billing tax ID must be 9 digits.");
             }
-            else if (!given && Fmt.Digits(b.Tin).Length == 0)
+            else if (given ? !HasText(b.TaxIdValue) : Fmt.Digits(b.Tin).Length == 0)
                 error("TIN_MISSING", path, "Billing tax ID is required, or leave the line out with IncludeTaxId.");
             else if (given && b.TaxIdValue.Trim().Length > 50)
                 error("IDENTIFIER_LENGTH", path, "Tax ID value has at most 50 characters.");
@@ -573,7 +579,7 @@ namespace EdiWeave.Healthcare
         private static void CheckReferring(ReferringProvider provider, string path, string nameCode, Claim837PValidationOptions rules,
             Action<string, string, string> error)
         {
-            if (string.IsNullOrWhiteSpace(provider.LastName)) error(nameCode, path + ".LastName", "Provider last name is required.");
+            if (!HasText(provider.LastName)) error(nameCode, path + ".LastName", "Provider last name is required.");
             if (!string.IsNullOrWhiteSpace(provider.Npi)) CheckNpi(provider.Npi, path + ".Npi", "NPI is not a valid NPI.", rules, error);
             CheckSecondaryIds(provider.SecondaryIds, 3, ReferringIdQualifiers, path, error);
         }
@@ -587,7 +593,7 @@ namespace EdiWeave.Healthcare
                 var ip = $"{path}.SecondaryIds[{i}]";
                 if (!qualifiers.Contains(ids[i]?.Qualifier))
                     error("SECONDARY_ID_QUALIFIER", ip + ".Qualifier", "Secondary identifier qualifier must be one of: " + string.Join(", ", qualifiers) + ".");
-                if (string.IsNullOrWhiteSpace(ids[i]?.Value) || ids[i].Value.Trim().Length > 50)
+                if (!HasText(ids[i]?.Value) || ids[i].Value.Trim().Length > 50)
                     error("SECONDARY_ID_VALUE", ip + ".Value", "Secondary identifier must have 1 to 50 characters.");
             }
         }
@@ -601,11 +607,12 @@ namespace EdiWeave.Healthcare
 
             if (causes.Contains("AA"))
             {
-                if (string.IsNullOrWhiteSpace(c.AccidentState) && string.IsNullOrWhiteSpace(c.AccidentCountry))
+                if (string.IsNullOrWhiteSpace(c.AccidentState) &&
+                    (string.IsNullOrWhiteSpace(c.AccidentCountry) || string.Equals(c.AccidentCountry.Trim(), "US", StringComparison.OrdinalIgnoreCase)))
                     error("ACCIDENT_PLACE", path + ".AccidentState", "An auto accident needs a state, or a country outside the United States.");
-                if (!string.IsNullOrWhiteSpace(c.AccidentState) && c.AccidentState.Trim().Length != 2)
+                if (!string.IsNullOrWhiteSpace(c.AccidentState) && !IsTwoLetters(c.AccidentState))
                     error("ACCIDENT_PLACE", path + ".AccidentState", "Accident state must be a two-letter code.");
-                if (!string.IsNullOrWhiteSpace(c.AccidentCountry) && c.AccidentCountry.Trim().Length != 2)
+                if (!string.IsNullOrWhiteSpace(c.AccidentCountry) && !IsTwoLetters(c.AccidentCountry))
                     error("ACCIDENT_PLACE", path + ".AccidentCountry", "Accident country must be a two-letter code.");
             }
 
@@ -653,6 +660,8 @@ namespace EdiWeave.Healthcare
             }
             else if (!string.IsNullOrWhiteSpace(a.PostalCode) && (a.PostalCode.Trim().Length < 3 || a.PostalCode.Trim().Length > 15))
                 error("POSTAL_CODE_LENGTH", path + ".PostalCode", "Postal code must have 3 to 15 characters.");
+            else if (a.IsUnitedStates && (a.PostalCode ?? string.Empty).Any(char.IsLetter))
+                error("POSTAL_CODE_COUNTRY", path + ".PostalCode", "A postal code with letters needs the country, because only the digits of a United States code are written.");
         }
 
         /// <summary>True when the list has no errors (warnings are allowed).</summary>
