@@ -22,11 +22,26 @@ namespace EdiWeave.Healthcare
         /// <summary>State or province code (N402).</summary>
         public string State { get; set; }
 
-        /// <summary>Postal code (N403).</summary>
+        /// <summary>
+        /// Postal code (N403). For a United States address (no country, or US) only the digits are written. When
+        /// <see cref="Country"/> is another country the code is written as given, for example "K1A 0B1".
+        /// </summary>
         public string PostalCode { get; set; }
 
         /// <summary>Country code (N404), only needed outside the United States.</summary>
         public string Country { get; set; }
+
+        internal bool IsUnitedStates
+        {
+            get
+            {
+                var country = Country?.Trim();
+                return string.IsNullOrEmpty(country) || string.Equals(country, "US", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(country, "USA", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal string PostalCodeAsWritten => IsUnitedStates ? Fmt.Digits(PostalCode) : PostalCode;
     }
 
     /// <summary>An organization identified with a qualifier, used for the submitter and the receiver.</summary>
@@ -46,6 +61,33 @@ namespace EdiWeave.Healthcare
 
         /// <summary>Contact telephone, digits only (PER04).</summary>
         public string ContactPhone { get; set; }
+    }
+
+    /// <summary>
+    /// An identifier other than the NPI (a REF segment after the provider's name), for example the number a payer gave the provider.
+    /// </summary>
+    public sealed class SecondaryIdentifier
+    {
+        /// <summary>Creates an empty identifier.</summary>
+        public SecondaryIdentifier()
+        {
+        }
+
+        /// <summary>Creates an identifier.</summary>
+        public SecondaryIdentifier(string qualifier, string value)
+        {
+            Qualifier = qualifier;
+            Value = value;
+        }
+
+        /// <summary>
+        /// Qualifier (REF01): G2 the payer's own provider number, 0B state or other licence number, 1G UPIN (not for a facility),
+        /// LU location number (rendering provider and facility only).
+        /// </summary>
+        public string Qualifier { get; set; }
+
+        /// <summary>The identifier (REF02), up to 50 characters.</summary>
+        public string Value { get; set; }
     }
 
     /// <summary>The provider that bills (loop 2010AA).</summary>
@@ -69,6 +111,18 @@ namespace EdiWeave.Healthcare
         /// <summary>Employer identification number (REF*EI), 9 digits.</summary>
         public string Tin { get; set; }
 
+        /// <summary>
+        /// False leaves the tax ID line out. The implementation guide requires the line, so only do this for a payer that
+        /// agreed to it, for example outside the United States.
+        /// </summary>
+        public bool IncludeTaxId { get; set; } = true;
+
+        /// <summary>Qualifier of the tax ID line (REF01): EI employer number (default), SY social security number, or what the payer asks for.</summary>
+        public string TaxIdQualifier { get; set; } = "EI";
+
+        /// <summary>Value of the tax ID line (REF02) written exactly as given. When empty, the digits of <see cref="Tin"/> are written.</summary>
+        public string TaxIdValue { get; set; }
+
         /// <summary>Billing address. Must be a street address, not a PO box.</summary>
         public Address Address { get; set; } = new Address();
     }
@@ -82,11 +136,58 @@ namespace EdiWeave.Healthcare
         /// <summary>First name.</summary>
         public string FirstName { get; set; }
 
-        /// <summary>National Provider Identifier.</summary>
+        /// <summary>Middle name or initial, optional.</summary>
+        public string MiddleName { get; set; }
+
+        /// <summary>National Provider Identifier. May be empty when <see cref="SecondaryIds"/> identifies the provider.</summary>
         public string Npi { get; set; }
 
         /// <summary>Taxonomy code, optional.</summary>
         public string TaxonomyCode { get; set; }
+
+        /// <summary>Other identifiers (REF), up to 4: G2, 0B, 1G or LU.</summary>
+        public List<SecondaryIdentifier> SecondaryIds { get; } = new List<SecondaryIdentifier>();
+    }
+
+    /// <summary>A person who referred the patient (loop 2310A) or ordered a service (loop 2420E).</summary>
+    public sealed class ReferringProvider
+    {
+        /// <summary>Last name.</summary>
+        public string LastName { get; set; }
+
+        /// <summary>First name.</summary>
+        public string FirstName { get; set; }
+
+        /// <summary>Middle name or initial, optional.</summary>
+        public string MiddleName { get; set; }
+
+        /// <summary>National Provider Identifier. When empty, only the name and <see cref="SecondaryIds"/> are written.</summary>
+        public string Npi { get; set; }
+
+        /// <summary>Other identifiers (REF), up to 3: G2, 0B or 1G.</summary>
+        public List<SecondaryIdentifier> SecondaryIds { get; } = new List<SecondaryIdentifier>();
+    }
+
+    /// <summary>The place where the service was given, when different from the billing address (loop 2310C).</summary>
+    public sealed class ServiceFacility
+    {
+        /// <summary>Facility name.</summary>
+        public string Name { get; set; }
+
+        /// <summary>National Provider Identifier, optional.</summary>
+        public string Npi { get; set; }
+
+        /// <summary>
+        /// Text a payer asks for in place of the NPI (NM109, after the XX qualifier). It is written as given and never checked
+        /// as an NPI. Used only when <see cref="Npi"/> is empty.
+        /// </summary>
+        public string FreeTextId { get; set; }
+
+        /// <summary>Street address of the facility.</summary>
+        public Address Address { get; set; } = new Address();
+
+        /// <summary>Other identifiers (REF), up to 3: G2, 0B or LU.</summary>
+        public List<SecondaryIdentifier> SecondaryIds { get; } = new List<SecondaryIdentifier>();
     }
 
     /// <summary>A person on a claim.</summary>
@@ -167,6 +268,12 @@ namespace EdiWeave.Healthcare
 
         /// <summary>Your line identifier (REF*6R). It comes back in the 835 and links payments to lines.</summary>
         public string LineControlNumber { get; set; }
+
+        /// <summary>
+        /// The provider who ordered this service (loop 2420E), for example a laboratory test, when different from the
+        /// rendering provider.
+        /// </summary>
+        public ReferringProvider Ordering { get; set; }
     }
 
     /// <summary>One professional claim (loop 2300).</summary>
@@ -202,8 +309,32 @@ namespace EdiWeave.Healthcare
         /// <summary>The payer.</summary>
         public Payer Payer { get; set; } = new Payer();
 
+        /// <summary>Referring provider (loop 2310A), optional.</summary>
+        public ReferringProvider Referring { get; set; }
+
         /// <summary>Rendering provider, when different from the billing provider.</summary>
         public RenderingProvider Rendering { get; set; }
+
+        /// <summary>Service facility (loop 2310C), when different from the billing address.</summary>
+        public ServiceFacility Facility { get; set; }
+
+        /// <summary>Related causes (CLM11), up to two: AA auto accident, EM employment, OA other accident.</summary>
+        public List<string> RelatedCauses { get; } = new List<string>();
+
+        /// <summary>State or province of an auto accident (CLM11-4). Written only with related cause AA.</summary>
+        public string AccidentState { get; set; }
+
+        /// <summary>Country of an auto accident outside the United States (CLM11-5). Written only with related cause AA.</summary>
+        public string AccidentCountry { get; set; }
+
+        /// <summary>Accident date (DTP*439), required for related causes AA and OA.</summary>
+        public DateTime? AccidentDate { get; set; }
+
+        /// <summary>
+        /// True when the patient is pregnant (PAT09). The indicator belongs to the patient loop, so claims with and without it
+        /// are written in separate loops.
+        /// </summary>
+        public bool PregnancyIndicator { get; set; }
 
         /// <summary>Services, up to 50.</summary>
         public List<ServiceLine> ServiceLines { get; } = new List<ServiceLine>();
@@ -226,24 +357,58 @@ namespace EdiWeave.Healthcare
 
         /// <summary>The claims.</summary>
         public List<Claim837P> Claims { get; } = new List<Claim837P>();
+
+        /// <summary>Which United States rules the validator applies. By default all of them.</summary>
+        public Claim837PValidationOptions Validation { get; set; } = new Claim837PValidationOptions();
+    }
+
+    /// <summary>
+    /// Switches for the checks that only make sense for United States identifiers and addresses. Every other check always applies.
+    /// </summary>
+    public sealed class Claim837PValidationOptions
+    {
+        /// <summary>NPIs must have 10 digits and a correct check digit. When false, an identifier only has to be present.</summary>
+        public bool CheckNpi { get; set; } = true;
+
+        /// <summary>The billing tax ID must have 9 digits. When false, a value only has to be present.</summary>
+        public bool CheckTaxId { get; set; } = true;
+
+        /// <summary>Every address needs a two-letter state. When false, the state is optional.</summary>
+        public bool CheckState { get; set; } = true;
+
+        /// <summary>Every postal code must have 5 or 9 digits. When false, the postal code is optional; one with letters needs a country on the address.</summary>
+        public bool CheckZip { get; set; } = true;
+
+        /// <summary>Options with all United States checks switched off.</summary>
+        public static Claim837PValidationOptions OutsideUnitedStates() =>
+            new Claim837PValidationOptions { CheckNpi = false, CheckTaxId = false, CheckState = false, CheckZip = false };
     }
 
     /// <summary>Checks a batch for problems the payer would reject, before anything is sent.</summary>
     public static class Claim837PValidator
     {
         private static readonly string[] Genders = { "M", "F", "U" };
+        private static readonly string[] Causes = { "AA", "EM", "OA" };
+        private static readonly string[] RenderingIdQualifiers = { "0B", "1G", "G2", "LU" };
+        private static readonly string[] ReferringIdQualifiers = { "0B", "1G", "G2" };
+        private static readonly string[] FacilityIdQualifiers = { "0B", "G2", "LU" };
 
-        /// <summary>Validates the batch. The result has no patient values in its messages.</summary>
+        /// <summary>
+        /// Validates the batch. The result has no patient values in its messages. <see cref="ValidationIssue.ClaimIndex"/> tells
+        /// which claim a problem belongs to.
+        /// </summary>
         public static List<ValidationIssue> Validate(Claim837PBatch batch, DateTime? today = null)
         {
             if (batch == null) throw new ArgumentNullException(nameof(batch));
             var issues = new List<ValidationIssue>();
             var now = (today ?? DateTime.Today).Date;
+            var rules = batch.Validation ?? new Claim837PValidationOptions();
+            int? claimIndex = null;
 
             void Error(string code, string path, string message) =>
-                issues.Add(new ValidationIssue(IssueSeverity.Error, code, path, message));
+                issues.Add(new ValidationIssue(IssueSeverity.Error, code, path, message, claimIndex));
             void Warn(string code, string path, string message) =>
-                issues.Add(new ValidationIssue(IssueSeverity.Warning, code, path, message));
+                issues.Add(new ValidationIssue(IssueSeverity.Warning, code, path, message, claimIndex));
 
             if (string.IsNullOrWhiteSpace(batch.Submitter?.Name)) Error("SUBMITTER_NAME", "Submitter.Name", "Submitter name is required.");
             if (string.IsNullOrWhiteSpace(batch.Submitter?.Id)) Error("SUBMITTER_ID", "Submitter.Id", "Submitter ID is required.");
@@ -256,9 +421,10 @@ namespace EdiWeave.Healthcare
             {
                 if (string.IsNullOrWhiteSpace(b.Name)) Error("BILLING_NAME", "Billing.Name", "Billing provider name is required.");
                 if (b.IsPerson && string.IsNullOrWhiteSpace(b.FirstName)) Error("BILLING_FIRST", "Billing.FirstName", "An individual billing provider needs a first name.");
-                if (!Identifiers.IsValidNpi(b.Npi)) Error("NPI_INVALID", "Billing.Npi", "Billing NPI is not a valid NPI (10 digits with a correct check digit).");
-                if (!Identifiers.IsValidTin(b.Tin)) Error("TIN_INVALID", "Billing.Tin", "Billing tax ID must be 9 digits.");
-                CheckAddress(b.Address, "Billing.Address", true, Error, Warn);
+                if (rules.CheckNpi && !Identifiers.IsValidNpi(b.Npi)) Error("NPI_INVALID", "Billing.Npi", "Billing NPI is not a valid NPI (10 digits with a correct check digit).");
+                if (!rules.CheckNpi) CheckIdentifier(b.Npi, "Billing.Npi", Error);
+                CheckTaxId(b, rules, Error);
+                CheckAddress(b.Address, "Billing.Address", true, rules, Error);
                 if (b.Address?.Line1 != null && b.Address.Line1.TrimStart().StartsWith("PO BOX", StringComparison.OrdinalIgnoreCase))
                     Error("BILLING_PO_BOX", "Billing.Address.Line1", "The billing provider address cannot be a PO box.");
             }
@@ -270,6 +436,7 @@ namespace EdiWeave.Healthcare
             {
                 var c = batch.Claims[i];
                 var p = $"Claims[{i}]";
+                claimIndex = i;
 
                 if (string.IsNullOrWhiteSpace(c.PatientControlNumber)) Error("PCN_MISSING", p + ".PatientControlNumber", "Patient control number is required.");
                 else
@@ -301,7 +468,7 @@ namespace EdiWeave.Healthcare
                 if (c.Diagnoses.Distinct().Count() != c.Diagnoses.Count)
                     Warn("DIAGNOSIS_DUPLICATE", p + ".Diagnoses", "The same diagnosis is listed more than once.");
 
-                CheckPerson(c.Subscriber, p + ".Subscriber", Error, Warn, now);
+                CheckPerson(c.Subscriber, p + ".Subscriber", rules, Error, now);
                 if (c.Subscriber != null)
                 {
                     if (string.IsNullOrWhiteSpace(c.Subscriber.MemberId)) Error("MEMBER_ID", p + ".Subscriber.MemberId", "Subscriber member ID is required.");
@@ -311,7 +478,7 @@ namespace EdiWeave.Healthcare
                 }
                 if (c.Patient != null)
                 {
-                    CheckPerson(c.Patient, p + ".Patient", Error, Warn, now);
+                    CheckPerson(c.Patient, p + ".Patient", rules, Error, now);
                     if (string.IsNullOrWhiteSpace(c.Patient.RelationshipCode)) Error("RELATIONSHIP", p + ".Patient.RelationshipCode", "Relationship code is required for a dependent patient.");
                     if (c.Patient.RelationshipCode == "18") Error("RELATIONSHIP_SELF", p + ".Patient.RelationshipCode", "Relationship 18 (self) means the patient is the subscriber; leave Patient empty instead.");
                 }
@@ -321,9 +488,27 @@ namespace EdiWeave.Healthcare
 
                 if (c.Rendering != null)
                 {
-                    if (!Identifiers.IsValidNpi(c.Rendering.Npi)) Error("NPI_INVALID", p + ".Rendering.Npi", "Rendering NPI is not a valid NPI.");
-                    if (string.IsNullOrWhiteSpace(c.Rendering.LastName)) Error("RENDERING_NAME", p + ".Rendering.LastName", "Rendering provider last name is required.");
+                    var r = c.Rendering;
+                    if (!string.IsNullOrWhiteSpace(r.Npi)) CheckNpi(r.Npi, p + ".Rendering.Npi", "Rendering NPI is not a valid NPI.", rules, Error);
+                    else if (r.SecondaryIds.Count == 0)
+                        Error(rules.CheckNpi ? "NPI_INVALID" : "IDENTIFIER_MISSING", p + ".Rendering.Npi", "The rendering provider needs an NPI or a secondary identifier.");
+                    if (string.IsNullOrWhiteSpace(r.LastName)) Error("RENDERING_NAME", p + ".Rendering.LastName", "Rendering provider last name is required.");
+                    CheckSecondaryIds(r.SecondaryIds, 4, RenderingIdQualifiers, p + ".Rendering", Error);
                 }
+
+                if (c.Referring != null) CheckReferring(c.Referring, p + ".Referring", "REFERRING_NAME", rules, Error);
+
+                if (c.Facility != null)
+                {
+                    var f = c.Facility;
+                    if (!HasText(f.Name)) Error("FACILITY_NAME", p + ".Facility.Name", "Service facility name is required.");
+                    if (!string.IsNullOrWhiteSpace(f.Npi)) CheckNpi(f.Npi, p + ".Facility.Npi", "Service facility NPI is not a valid NPI.", rules, Error);
+                    else if (!string.IsNullOrWhiteSpace(f.FreeTextId)) CheckIdentifier(f.FreeTextId, p + ".Facility.FreeTextId", Error);
+                    CheckAddress(f.Address, p + ".Facility.Address", true, rules, Error);
+                    CheckSecondaryIds(f.SecondaryIds, 3, FacilityIdQualifiers, p + ".Facility", Error);
+                }
+
+                CheckRelatedCauses(c, p, now, Error);
 
                 var lineIds = new HashSet<string>();
                 for (var l = 0; l < c.ServiceLines.Count; l++)
@@ -347,14 +532,103 @@ namespace EdiWeave.Healthcare
                         Warn("LINE_CONTROL", lp + ".LineControlNumber", "Without a line control number the 835 cannot be matched to this line reliably.");
                     else if (!lineIds.Add(line.LineControlNumber))
                         Error("LINE_CONTROL_DUPLICATE", lp + ".LineControlNumber", "Line control number is used twice in this claim.");
+                    if (line.Ordering != null) CheckReferring(line.Ordering, lp + ".Ordering", "ORDERING_NAME", rules, Error);
                 }
             }
 
             return issues;
         }
 
-        private static void CheckPerson(Person person, string path, Action<string, string, string> error,
-            Action<string, string, string> warn, DateTime today)
+        // A value of only delimiters or punctuation could be empty once the writer has removed the delimiters.
+        private static bool HasText(string value) => value != null && value.Any(char.IsLetterOrDigit);
+
+        private static bool IsTwoLetters(string value) => value.Trim().Length == 2 && value.Trim().All(char.IsLetter);
+
+        private static void CheckNpi(string npi, string path, string message, Claim837PValidationOptions rules,
+            Action<string, string, string> error)
+        {
+            if (!rules.CheckNpi) CheckIdentifier(npi, path, error);
+            else if (!Identifiers.IsValidNpi(npi)) error("NPI_INVALID", path, message);
+        }
+
+        private static void CheckIdentifier(string value, string path, Action<string, string, string> error)
+        {
+            if (!HasText(value)) error("IDENTIFIER_MISSING", path, "Identifier is required.");
+            else if (value.Trim().Length < 2 || value.Trim().Length > 80) error("IDENTIFIER_LENGTH", path, "Identifier must have 2 to 80 characters.");
+        }
+
+        private static void CheckTaxId(BillingProvider b, Claim837PValidationOptions rules, Action<string, string, string> error)
+        {
+            if (!b.IncludeTaxId) return;
+            if (string.IsNullOrWhiteSpace(b.TaxIdQualifier) || b.TaxIdQualifier.Trim().Length < 2 || b.TaxIdQualifier.Trim().Length > 3 ||
+                !b.TaxIdQualifier.Trim().All(char.IsLetterOrDigit))
+                error("TAX_ID_QUALIFIER", "Billing.TaxIdQualifier", "Tax ID qualifier must have 2 or 3 letters or digits.");
+
+            var given = !string.IsNullOrWhiteSpace(b.TaxIdValue);
+            var path = given ? "Billing.TaxIdValue" : "Billing.Tin";
+            if (rules.CheckTaxId)
+            {
+                if (!Identifiers.IsValidTin(given ? b.TaxIdValue : b.Tin)) error("TIN_INVALID", path, "Billing tax ID must be 9 digits.");
+            }
+            else if (given ? !HasText(b.TaxIdValue) : Fmt.Digits(b.Tin).Length == 0)
+                error("TIN_MISSING", path, "Billing tax ID is required, or leave the line out with IncludeTaxId.");
+
+            // The value is written as given, so its length matters with the US check on as well: that check counts digits and allows hyphens.
+            if (given && b.TaxIdValue.Trim().Length > 50)
+                error("IDENTIFIER_LENGTH", path, "Tax ID value has at most 50 characters.");
+        }
+
+        private static void CheckReferring(ReferringProvider provider, string path, string nameCode, Claim837PValidationOptions rules,
+            Action<string, string, string> error)
+        {
+            if (!HasText(provider.LastName)) error(nameCode, path + ".LastName", "Provider last name is required.");
+            if (!string.IsNullOrWhiteSpace(provider.Npi)) CheckNpi(provider.Npi, path + ".Npi", "NPI is not a valid NPI.", rules, error);
+            CheckSecondaryIds(provider.SecondaryIds, 3, ReferringIdQualifiers, path, error);
+        }
+
+        private static void CheckSecondaryIds(List<SecondaryIdentifier> ids, int max, string[] qualifiers, string path,
+            Action<string, string, string> error)
+        {
+            if (ids.Count > max) error("SECONDARY_IDS", path + ".SecondaryIds", $"At most {max} secondary identifiers.");
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var ip = $"{path}.SecondaryIds[{i}]";
+                if (!qualifiers.Contains(ids[i]?.Qualifier))
+                    error("SECONDARY_ID_QUALIFIER", ip + ".Qualifier", "Secondary identifier qualifier must be one of: " + string.Join(", ", qualifiers) + ".");
+                if (!HasText(ids[i]?.Value) || ids[i].Value.Trim().Length > 50)
+                    error("SECONDARY_ID_VALUE", ip + ".Value", "Secondary identifier must have 1 to 50 characters.");
+            }
+        }
+
+        private static void CheckRelatedCauses(Claim837P c, string path, DateTime today, Action<string, string, string> error)
+        {
+            var causes = c.RelatedCauses;
+            if (causes.Count > 2) error("RELATED_CAUSES", path + ".RelatedCauses", "At most two related causes.");
+            if (causes.Any(x => !Causes.Contains(x)) || causes.Distinct().Count() != causes.Count)
+                error("RELATED_CAUSE_INVALID", path + ".RelatedCauses", "Related causes must be different codes from AA, EM and OA.");
+
+            if (causes.Contains("AA"))
+            {
+                if (string.IsNullOrWhiteSpace(c.AccidentState) &&
+                    (string.IsNullOrWhiteSpace(c.AccidentCountry) || string.Equals(c.AccidentCountry.Trim(), "US", StringComparison.OrdinalIgnoreCase)))
+                    error("ACCIDENT_PLACE", path + ".AccidentState", "An auto accident needs a state, or a country outside the United States.");
+                if (!string.IsNullOrWhiteSpace(c.AccidentState) && !IsTwoLetters(c.AccidentState))
+                    error("ACCIDENT_PLACE", path + ".AccidentState", "Accident state must be a two-letter code.");
+                if (!string.IsNullOrWhiteSpace(c.AccidentCountry) && !IsTwoLetters(c.AccidentCountry))
+                    error("ACCIDENT_PLACE", path + ".AccidentCountry", "Accident country must be a two-letter code.");
+            }
+
+            if (c.AccidentDate.HasValue)
+            {
+                if (c.AccidentDate.Value.Date > today) error("ACCIDENT_DATE_FUTURE", path + ".AccidentDate", "Accident date is in the future.");
+                if (causes.Count == 0) error("ACCIDENT_CAUSE_MISSING", path + ".RelatedCauses", "An accident date needs a related cause.");
+            }
+            else if (causes.Contains("AA") || causes.Contains("OA"))
+                error("ACCIDENT_DATE_MISSING", path + ".AccidentDate", "An accident needs an accident date.");
+        }
+
+        private static void CheckPerson(Person person, string path, Claim837PValidationOptions rules,
+            Action<string, string, string> error, DateTime today)
         {
             if (person == null)
             {
@@ -366,11 +640,11 @@ namespace EdiWeave.Healthcare
             if (!person.DateOfBirth.HasValue) error("DOB_MISSING", path + ".DateOfBirth", "Date of birth is required.");
             else if (person.DateOfBirth.Value.Date > today) error("DOB_FUTURE", path + ".DateOfBirth", "Date of birth is in the future.");
             if (!Genders.Contains(person.Gender ?? string.Empty)) error("GENDER", path + ".Gender", "Gender must be M, F or U.");
-            CheckAddress(person.Address, path + ".Address", true, error, warn);
+            CheckAddress(person.Address, path + ".Address", true, rules, error);
         }
 
-        private static void CheckAddress(Address a, string path, bool required, Action<string, string, string> error,
-            Action<string, string, string> warn)
+        private static void CheckAddress(Address a, string path, bool required, Claim837PValidationOptions rules,
+            Action<string, string, string> error)
         {
             if (a == null || (string.IsNullOrWhiteSpace(a.Line1) && string.IsNullOrWhiteSpace(a.City)))
             {
@@ -379,13 +653,33 @@ namespace EdiWeave.Healthcare
             }
             if (string.IsNullOrWhiteSpace(a.Line1)) error("ADDRESS_LINE", path + ".Line1", "Street address is required.");
             if (string.IsNullOrWhiteSpace(a.City)) error("ADDRESS_CITY", path + ".City", "City is required.");
-            if (string.IsNullOrWhiteSpace(a.State) || a.State.Length != 2) error("ADDRESS_STATE", path + ".State", "State must be a two-letter code.");
+            if (string.IsNullOrWhiteSpace(a.State) ? rules.CheckState : a.State.Length != 2)
+                error("ADDRESS_STATE", path + ".State", "State must be a two-letter code.");
             var zip = Fmt.Digits(a.PostalCode);
-            if (zip.Length != 5 && zip.Length != 9) error("ADDRESS_ZIP", path + ".PostalCode", "Postal code must have 5 or 9 digits.");
+            if (rules.CheckZip)
+            {
+                if (zip.Length != 5 && zip.Length != 9) error("ADDRESS_ZIP", path + ".PostalCode", "Postal code must have 5 or 9 digits.");
+            }
+            else if (!string.IsNullOrWhiteSpace(a.PostalCode) && (a.PostalCode.Trim().Length < 3 || a.PostalCode.Trim().Length > 15))
+                error("POSTAL_CODE_LENGTH", path + ".PostalCode", "Postal code must have 3 to 15 characters.");
+            else if (a.IsUnitedStates && (a.PostalCode ?? string.Empty).Any(char.IsLetter))
+                error("POSTAL_CODE_COUNTRY", path + ".PostalCode", "A postal code with letters needs the country, because only the digits of a United States code are written.");
         }
 
         /// <summary>True when the list has no errors (warnings are allowed).</summary>
         public static bool IsValid(IEnumerable<ValidationIssue> issues) => issues.All(i => i.Severity != IssueSeverity.Error);
+
+        /// <summary>True when an error concerns the whole batch (submitter, receiver, billing provider), so no claim can be sent.</summary>
+        public static bool HasBatchErrors(IEnumerable<ValidationIssue> issues) =>
+            issues.Any(i => i.Severity == IssueSeverity.Error && !i.ClaimIndex.HasValue);
+
+        /// <summary>
+        /// Positions in <see cref="Claim837PBatch.Claims"/> of the claims with errors, in ascending order. Remove them, starting from
+        /// the last, to send the rest of the batch.
+        /// </summary>
+        public static List<int> ClaimsWithErrors(IEnumerable<ValidationIssue> issues) =>
+            issues.Where(i => i.Severity == IssueSeverity.Error && i.ClaimIndex.HasValue)
+                .Select(i => i.ClaimIndex.Value).Distinct().OrderBy(i => i).ToList();
     }
 
     /// <summary>Writes HIPAA 5010 837P (005010X222A1) professional claim files.</summary>
@@ -428,20 +722,19 @@ namespace EdiWeave.Healthcare
             if (!string.IsNullOrWhiteSpace(billing.TaxonomyCode)) d.Seg("PRV", "BI", "PXC", billing.TaxonomyCode);
             d.Seg("NM1", "85", billing.IsPerson ? "1" : "2", billing.Name, billing.IsPerson ? billing.FirstName : "", "", "", "", "XX", billing.Npi);
             d.Seg("N3", billing.Address.Line1, billing.Address.Line2);
-            d.Seg("N4", billing.Address.City, billing.Address.State, Fmt.Digits(billing.Address.PostalCode), billing.Address.Country);
-            d.Seg("REF", "EI", Fmt.Digits(billing.Tin));
+            d.Seg("N4", billing.Address.City, billing.Address.State, billing.Address.PostalCodeAsWritten, billing.Address.Country);
+            if (billing.IncludeTaxId)
+                d.Seg("REF", billing.TaxIdQualifier, string.IsNullOrWhiteSpace(billing.TaxIdValue) ? Fmt.Digits(billing.Tin) : billing.TaxIdValue);
 
             var parentOfBilling = hl;
-            var groups = batch.Claims
-                .GroupBy(x => new { Payer = x.Payer.Id, Member = x.Subscriber.MemberId, Resp = x.Subscriber.PayerResponsibility })
-                .ToList();
+            var groups = batch.Claims.GroupBy(SubscriberKey).ToList();
 
             foreach (var group in groups)
             {
                 var first = group.First();
                 var sub = first.Subscriber;
                 var dependents = group.Where(x => x.Patient != null)
-                    .GroupBy(x => PatientKey(x.Patient)).ToList();
+                    .GroupBy(PatientKey).ToList();
                 var ownClaims = group.Where(x => x.Patient == null).ToList();
 
                 hl++;
@@ -449,6 +742,7 @@ namespace EdiWeave.Healthcare
                 d.Seg("HL", hl.ToString(), parentOfBilling.ToString(), "22", dependents.Count > 0 ? "1" : "0");
                 d.Seg("SBR", sub.PayerResponsibility, dependents.Count == 0 || ownClaims.Count > 0 ? "18" : "",
                     sub.GroupNumber, "", "", "", "", "", sub.ClaimFilingIndicator);
+                if (group.Key.Pregnant) d.Seg("PAT", "", "", "", "", "", "", "", "", "Y");
                 d.Seg("NM1", "IL", "1", sub.LastName, sub.FirstName, sub.MiddleName, "", "", "MI", sub.MemberId);
                 WriteAddress(d, sub.Address);
                 d.Seg("DMG", "D8", Fmt.Date(sub.DateOfBirth.Value), sub.Gender);
@@ -461,7 +755,7 @@ namespace EdiWeave.Healthcare
                     var patient = dep.First().Patient;
                     hl++;
                     d.Seg("HL", hl.ToString(), subscriberHl.ToString(), "23", "0");
-                    d.Seg("PAT", patient.RelationshipCode);
+                    d.Seg("PAT", patient.RelationshipCode, "", "", "", "", "", "", "", dep.Key.Pregnant ? "Y" : "");
                     d.Seg("NM1", "QC", "1", patient.LastName, patient.FirstName, patient.MiddleName);
                     WriteAddress(d, patient.Address);
                     d.Seg("DMG", "D8", Fmt.Date(patient.DateOfBirth.Value), patient.Gender);
@@ -472,20 +766,32 @@ namespace EdiWeave.Healthcare
             return d.Build();
         }
 
-        private static string PatientKey(Dependent p) =>
-            string.Join("|", p.LastName, p.FirstName, p.DateOfBirth?.ToString("yyyyMMdd"), p.RelationshipCode);
+        // One loop holds one person: a member ID can be shared by a family, so the name, birth date and group number count too.
+        // The pregnancy indicator of a subscriber who is the patient is in the subscriber loop, so it also separates loops.
+        private static (string Payer, string Member, string Responsibility, string Group, string Last, string First, string Middle,
+            DateTime? Born, bool Pregnant) SubscriberKey(Claim837P c) =>
+            (c.Payer.Id, c.Subscriber.MemberId, c.Subscriber.PayerResponsibility, (c.Subscriber.GroupNumber ?? string.Empty).Trim(),
+                NameKey(c.Subscriber.LastName), NameKey(c.Subscriber.FirstName), NameKey(c.Subscriber.MiddleName),
+                c.Subscriber.DateOfBirth?.Date, c.PregnancyIndicator && c.Patient == null);
+
+        private static (string Last, string First, string Middle, DateTime? Born, string Relationship, bool Pregnant) PatientKey(Claim837P c) =>
+            (c.Patient.LastName, c.Patient.FirstName, NameKey(c.Patient.MiddleName), c.Patient.DateOfBirth?.Date,
+                c.Patient.RelationshipCode, c.PregnancyIndicator);
+
+        private static string NameKey(string name) => (name ?? string.Empty).Trim().ToUpperInvariant();
 
         private static void WriteAddress(X12Document d, Address a)
         {
             if (a == null || string.IsNullOrWhiteSpace(a.Line1)) return;
             d.Seg("N3", a.Line1, a.Line2);
-            d.Seg("N4", a.City, a.State, Fmt.Digits(a.PostalCode), a.Country);
+            d.Seg("N4", a.City, a.State, a.PostalCodeAsWritten, a.Country);
         }
 
         private static void WriteClaim(X12Document d, Claim837P claim)
         {
             d.Seg("CLM", claim.PatientControlNumber, Fmt.Amount(claim.TotalCharge), "", "",
-                d.Comp(claim.PlaceOfService, "B", claim.FrequencyCode), "Y", "A", "Y", "Y");
+                d.Comp(claim.PlaceOfService, "B", claim.FrequencyCode), "Y", "A", "Y", "Y", "", RelatedCauses(d, claim));
+            if (claim.AccidentDate.HasValue) d.Seg("DTP", "439", "D8", Fmt.Date(claim.AccidentDate.Value));
             if (!string.IsNullOrWhiteSpace(claim.OriginalPayerClaimNumber)) d.Seg("REF", "F8", claim.OriginalPayerClaimNumber);
             if (!string.IsNullOrWhiteSpace(claim.PriorAuthorization)) d.Seg("REF", "G1", claim.PriorAuthorization);
 
@@ -494,10 +800,21 @@ namespace EdiWeave.Healthcare
                 hi.Add(d.Comp(i == 0 ? "ABK" : "ABF", claim.Diagnoses[i]));
             d.Seg(hi.ToArray());
 
+            if (claim.Referring != null) WriteReferring(d, "DN", claim.Referring);
+
             if (claim.Rendering != null)
             {
-                d.Seg("NM1", "82", "1", claim.Rendering.LastName, claim.Rendering.FirstName, "", "", "", "XX", claim.Rendering.Npi);
+                WriteName(d, "82", "1", claim.Rendering.LastName, claim.Rendering.FirstName, claim.Rendering.MiddleName, claim.Rendering.Npi);
                 if (!string.IsNullOrWhiteSpace(claim.Rendering.TaxonomyCode)) d.Seg("PRV", "PE", "PXC", claim.Rendering.TaxonomyCode);
+                WriteSecondaryIds(d, claim.Rendering.SecondaryIds);
+            }
+
+            if (claim.Facility != null)
+            {
+                var facility = claim.Facility;
+                WriteName(d, "77", "2", facility.Name, "", "", string.IsNullOrWhiteSpace(facility.Npi) ? facility.FreeTextId : facility.Npi);
+                WriteAddress(d, facility.Address);
+                WriteSecondaryIds(d, facility.SecondaryIds);
             }
 
             var lx = 0;
@@ -512,7 +829,31 @@ namespace EdiWeave.Healthcare
                     d.Comp(line.DiagnosisPointers.Select(x => x.ToString()).ToArray()));
                 d.Seg("DTP", "472", "D8", Fmt.Date(line.ServiceDate));
                 if (!string.IsNullOrWhiteSpace(line.LineControlNumber)) d.Seg("REF", "6R", line.LineControlNumber);
+                if (line.Ordering != null) WriteReferring(d, "DK", line.Ordering);
             }
+        }
+
+        private static string RelatedCauses(X12Document d, Claim837P claim)
+        {
+            var causes = claim.RelatedCauses;
+            if (causes.Count == 0) return "";
+            var auto = causes.Contains("AA");
+            return d.Comp(causes[0], causes.Count > 1 ? causes[1] : "", "", auto ? claim.AccidentState : "", auto ? claim.AccidentCountry : "");
+        }
+
+        private static void WriteReferring(X12Document d, string entity, ReferringProvider provider)
+        {
+            WriteName(d, entity, "1", provider.LastName, provider.FirstName, provider.MiddleName, provider.Npi);
+            WriteSecondaryIds(d, provider.SecondaryIds);
+        }
+
+        // The XX qualifier is only written together with an identifier.
+        private static void WriteName(X12Document d, string entity, string type, string last, string first, string middle, string id) =>
+            d.Seg("NM1", entity, type, last, first, middle, "", "", string.IsNullOrWhiteSpace(id) ? "" : "XX", id);
+
+        private static void WriteSecondaryIds(X12Document d, List<SecondaryIdentifier> ids)
+        {
+            foreach (var id in ids) d.Seg("REF", id.Qualifier, id.Value);
         }
     }
 

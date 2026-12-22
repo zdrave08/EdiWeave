@@ -26,7 +26,7 @@ namespace EdiWeave.UnitTests.Healthcare
         {
             var batch = new Claim837PBatch
             {
-                Submitter = new Organization { Name = "SYNTHETIC CLINIC", Id = "SYNCLINIC", ContactName = "BILLING OFFICE", ContactPhone = "441-555-0100" },
+                Submitter = new Organization { Name = "SYNTHETIC CLINIC", Id = "SYNCLINIC", ContactName = "BILLING OFFICE", ContactPhone = "212-555-0100" },
                 Receiver = new Organization { Name = "SYNTHETIC CLEARINGHOUSE", Id = "SYNHOUSE" },
                 Billing = new BillingProvider
                 {
@@ -34,7 +34,7 @@ namespace EdiWeave.UnitTests.Healthcare
                     Npi = BillingNpi,
                     Tin = "12-3456789",
                     TaxonomyCode = "207Q00000X",
-                    Address = new Address { Line1 = "2 SAMPLE LANE", City = "PEMBROKE", State = "HM", PostalCode = "12345" }
+                    Address = new Address { Line1 = "2 SAMPLE LANE", City = "SAMPLEVILLE", State = "NY", PostalCode = "12345" }
                 }
             };
             batch.Claims.Add(Claim("CLAIM-001", "TESTPATIENT", "ALPHA", "SYN0001"));
@@ -56,7 +56,7 @@ namespace EdiWeave.UnitTests.Healthcare
                     GroupNumber = "GRP100",
                     DateOfBirth = new DateTime(1980, 5, 17),
                     Gender = "F",
-                    Address = new Address { Line1 = "1 EXAMPLE STREET", City = "HAMILTON", State = "HM", PostalCode = "123456789" }
+                    Address = new Address { Line1 = "1 EXAMPLE STREET", City = "EXAMPLEVILLE", State = "NY", PostalCode = "123456789" }
                 }
             };
             claim.Diagnoses.Add("J069");
