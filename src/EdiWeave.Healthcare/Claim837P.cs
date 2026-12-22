@@ -572,7 +572,9 @@ namespace EdiWeave.Healthcare
             }
             else if (given ? !HasText(b.TaxIdValue) : Fmt.Digits(b.Tin).Length == 0)
                 error("TIN_MISSING", path, "Billing tax ID is required, or leave the line out with IncludeTaxId.");
-            else if (given && b.TaxIdValue.Trim().Length > 50)
+
+            // The value is written as given, so its length matters with the US check on as well: that check counts digits and allows hyphens.
+            if (given && b.TaxIdValue.Trim().Length > 50)
                 error("IDENTIFIER_LENGTH", path, "Tax ID value has at most 50 characters.");
         }
 

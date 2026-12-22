@@ -236,6 +236,9 @@ namespace EdiWeave.UnitTests.Healthcare
             batch.Billing.TaxIdQualifier = "24";
             batch.Billing.TaxIdValue = "SYN-A1";
             CollectionAssert.AreEqual(new[] { "TIN_INVALID" }, Codes(batch));
+            batch.Billing.TaxIdValue = "123456789" + new string('-', 42);
+            CollectionAssert.AreEqual(new[] { "IDENTIFIER_LENGTH" }, Codes(batch));
+            batch.Billing.TaxIdValue = "SYN-A1";
             batch.Validation.CheckTaxId = false;
             segments = X12Tokenizer.Tokenize(Claim837PWriter.Write(batch, TestData.Options()), out _).Select(s => s.Raw).ToArray();
             AssertConsecutive(segments, "N4*SAMPLEVILLE*NY*12345", "REF*24*SYN-A1");
